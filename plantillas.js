@@ -1,6 +1,7 @@
 // Plantillas de check list.
 // Origen: "00_BDZ_ Check list_28 octubre_v3.pdf" (solo texto negro; anotaciones en azul descartadas).
 // Correcciones acordadas: pulsadores "entre 80cm y 120cm"; paréntesis del rack de megafonía.
+// Cambios del 04/12/2026: Clima B unidades interiores y sala de racks; Megafonía A + limitador musical y módulo de envío de datos.
 // Formato de cada punto: [id, título, descripción, opciones]
 //   opciones.valor  -> el punto lleva un campo para anotar un valor (solo aljibe)
 //   opciones.link   -> el punto comparte estado y nota con otro (se pregunta una vez, sale en los dos capítulos)
@@ -141,8 +142,8 @@ const CAPITULOS_BASE = [
       ['CLI-A1', 'Rooftops', 'Alrededor de las mismas habrá espacio para mantenimiento con tramex y con barandilla en el caso de estar en altura la bancada.'],
     ]},
     { letra: 'B', nombre: 'Splits/ VRV (Oficinas y Zonas críticas)', puntos: [
-      ['CLI-B1', 'Unidades interiores', 'Filtros limpios en oficinas y despachos.'],
-      ['CLI-B2', 'Sala de Racks (Crítico)', 'Climatización operativa 24/7, sin alarmas en el display y temperatura estable en torno a 20-22ºC.'],
+      ['CLI-B1', 'Unidades interiores', 'Bien colocadas y con todos sus accesorios.'],
+      ['CLI-B2', 'Sala de Racks', 'Dos unidades instaladas y en funcionamiento. Climatización operativa 24/7, sin alarmas en el display y temperatura estable en torno a 20-22ºC.'],
       ['CLI-B3', 'Unidades exteriores', 'Libres de obstáculos, con buena ventilación y sin vibraciones ni ruidos anómalos de los compresores. Tipo de anclaje/apoyo.'],
     ]},
     { letra: 'C', nombre: 'Conductos y distribución de aire', puntos: [
@@ -163,6 +164,8 @@ const CAPITULOS_BASE = [
     { letra: 'A', nombre: 'Rack central y equipos de control', puntos: [
       ['MEG-A1', 'Accesibilidad y limpieza', 'El rack está cerrado (para evitar manipulación), limpio y el cuarto tiene buena ventilación (extractores funcionando).'],
       ['MEG-A2', 'Amplificadores', 'Ningún equipo muestra luces rojas de avería, protección o saturación (“CLIP”).'],
+      ['MEG-A3', 'Limitador musical', 'Instalación con limitador mecánico o digital para hilo musical si lo solicita el Ayuntamiento.'],
+      ['MEG-A4', 'Módulo de envío de datos', 'Si es necesario su instalación.'],
     ]},
     { letra: 'B', nombre: 'Micrófonos y puestos de Llamada', puntos: [
       ['MEG-B1', 'Estado físico', 'Los micrófonos no tienen el cuello de cisne roto ni cables pelados.'],

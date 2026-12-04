@@ -32,11 +32,22 @@ function pendientesVisita(obra, visita) {
     if (!r || (r.estado !== 'ko' && r.estado !== 'pend')) continue;
     vistos.add(k);
     const texto = (r.nota || '').trim() || (r.estado === 'pend' ? `${p.titulo}: pendiente de comprobar.` : `${p.titulo}: ${p.desc}`);
-    lista.push({ origen: 'check', clave: k, ref: `${c.num}.${a.letra}`, titulo: p.titulo, estado: r.estado, resp: r.resp || c.lote, otro: r.otro, texto });
+    anadirConResponsables(lista, { origen: 'check', clave: k, ref: `${c.num}.${a.letra}`, titulo: p.titulo, estado: r.estado, texto }, r, c.lote);
   }
-  for (const l of visita.libres || []) if (!l.cerrado && (l.texto || '').trim()) lista.push({ origen: 'libre', id: l.id, resp: l.resp, otro: l.otro, texto: l.texto.trim() });
+  for (const l of visita.libres || []) if (!l.cerrado && (l.texto || '').trim()) anadirConResponsables(lista, { origen: 'libre', id: l.id, texto: l.texto.trim() }, l, null);
   return lista;
 }
+// Un punto puede tener dos responsables: sale una vez en el apartado de cada uno
+function anadirConResponsables(lista, base, r, porDefecto) {
+  const r1 = { resp: r.resp || porDefecto, otro: r.otro || '' };
+  const etiqueta = x => x.resp === 'otros' && (x.otro || '').trim() ? x.otro.trim().toUpperCase() : x.resp;
+  const r2 = r.resp2 ? { resp: r.resp2, otro: r.otro2 || '' } : null;
+  const dos = r2 && etiqueta(r2) !== etiqueta(r1);
+  lista.push(Object.assign({}, base, r1, { segundo: false, compartido: !!dos }));
+  if (dos) lista.push(Object.assign({}, base, r2, { segundo: true, compartido: true }));
+}
+// Número de pendientes distintos (un punto con dos responsables cuenta una vez)
+function contarPendientes(obra, visita) { return pendientesVisita(obra, visita).filter(p => !p.segundo).length; }
 function pendientesPorResponsable(obra, visita) {
   const todos = pendientesVisita(obra, visita);
   const grupos = [];

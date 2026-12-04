@@ -244,7 +244,7 @@ function vistaObra(o) {
     <div class="tarjeta"><h3>${h(o.proyecto)}</h3><div class="suave">${h(o.codigo)}${o.codigo ? ' · ' : ''}${h(o.emplazamiento)}</div>
       <div class="suave">Plantilla ${h(PLANTILLAS[o.plantilla].nombre)}</div></div>
     <div class="acciones" style="margin-bottom:12px"><button class="prim" id="o-nueva">+ Nueva visita</button><button id="o-datos">Datos de la obra</button><button id="o-exportar">Exportar obra</button></div>
-    ${o.visitas.slice().reverse().map(v => { const n = numVisita(o, v); const pend = pendientesVisita(o, v).length; const r = resumen(o, v);
+    ${o.visitas.slice().reverse().map(v => { const n = numVisita(o, v); const pend = contarPendientes(o, v); const r = resumen(o, v);
       return `<div class="tarjeta" data-v="${v.id}" style="cursor:pointer"><h3>Visita Nº${n} · ${fechaCorta(v.fecha)}</h3>
         <div class="suave">${r.revisados}/${r.total} puntos revisados · ${pend} pendiente${pend === 1 ? '' : 's'}</div></div>`; }).join('') || '<div class="vacia">Sin visitas.</div>'}
     ${o.visitas.length > 1 ? '<p class="suave">Cada visita nueva parte del estado de la anterior. Los puntos que pases a «Correcto» y los pendientes libres marcados como resueltos dejan de salir en las actas.</p>' : ''}`;
@@ -291,7 +291,11 @@ function tabCheck(o, v, tocar) {
   const ubic = {}; // dónde aparece cada punto vinculado
   caps.forEach(c => c.apartados.forEach(a => a.puntos.forEach(p => { if (p.link) (ubic[p.link] = ubic[p.link] || []).push(`${c.num}.${a.letra} ${c.nombre.charAt(0) + c.nombre.slice(1).toLowerCase()}`); })));
   const abiertos = JSON.parse(sessionStorage.getItem('abiertos') || '{}');
-  const opResp = sel => o.responsables.map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${h(r.nombre || r.rotulo)}</option>`).join('');
+  const opResp = (sel, vacio) => (vacio ? `<option value="">— Ninguno —</option>` : '') + o.responsables.map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${h(r.nombre || r.rotulo)}</option>`).join('');
+  // Puntos ✓ o N/P en la visita anterior que siguen igual: van al bloque plegado del final de cada capítulo
+  const anterior = o.visitas[o.visitas.indexOf(v) - 1];
+  const cerrado = e => e === 'ok' || e === 'np';
+  const enBloque = k => !!anterior && cerrado((anterior.resultados[k] || {}).estado) && cerrado((v.resultados[k] || {}).estado);
   const itemHtml = (c, a, p) => {
     const k = claveResultado(p); const r = v.resultados[k] || {}; const e = r.estado || '';
     const otros = p.link ? ubic[p.link].filter(x => !x.startsWith(`${c.num}.${a.letra}`)) : [];
@@ -304,17 +308,29 @@ function tabCheck(o, v, tocar) {
         ${p.valor ? `<input type="text" data-campo="valor" placeholder="${h(p.valor)}" value="${h(r.valor)}">` : ''}
         <textarea data-campo="nota" placeholder="Nota (sale en el informe; si el punto está ✗ o Pend., también en las actas)" style="${r.nota || verResp ? '' : 'display:none'}">${h(r.nota)}</textarea>
         ${r.nota || verResp ? '' : '<button class="link peq" data-accion="nota" style="justify-self:start">+ Añadir nota</button>'}
-        <label style="${verResp ? '' : 'display:none'}" class="r-resp"><span class="suave" style="font-size:13px">Responsable</span><select data-campo="resp">${opResp(r.resp || c.lote)}</select></label>
-        <input type="text" data-campo="otro" list="dl-otros" placeholder="¿Quién? (empresa o persona)" value="${h(r.otro)}" style="${verResp && r.resp === 'otros' ? '' : 'display:none'}">
+        <div class="r-resp" style="${verResp ? '' : 'display:none'}">
+          <label><span class="suave" style="font-size:13px">Responsable</span><select data-campo="resp">${opResp(r.resp || c.lote)}</select></label>
+          <input type="text" data-campo="otro" list="dl-otros" placeholder="¿Quién? (empresa o persona)" value="${h(r.otro)}" style="margin-top:6px;${(r.resp || c.lote) === 'otros' ? '' : 'display:none'}">
+          <label style="display:block;margin-top:6px"><span class="suave" style="font-size:13px">Segundo responsable (opcional)</span><select data-campo="resp2">${opResp(r.resp2 || '', true)}</select></label>
+          <input type="text" data-campo="otro2" list="dl-otros" placeholder="¿Quién? (empresa o persona)" value="${h(r.otro2)}" style="margin-top:6px;${r.resp2 === 'otros' ? '' : 'display:none'}">
+        </div>
       </div></div>`;
   };
-  $('#app').innerHTML = caps.map(c => {
+  const capHtml = c => {
     const r = contarCap(c, v);
+    const principal = c.apartados.map(a => { const ps = a.puntos.filter(p => !enBloque(claveResultado(p))); return ps.length ? `<div class="apartado"><h4>${a.letra}. ${h(a.nombre)}</h4>${ps.map(p => itemHtml(c, a, p)).join('')}</div>` : ''; }).join('');
+    const enB = c.apartados.map(a => ({ a, ps: a.puntos.filter(p => enBloque(claveResultado(p))) })).filter(x => x.ps.length);
+    const n = enB.reduce((t, x) => t + x.ps.length, 0);
+    const bloque = n ? `<details class="hechos" data-h="${c.id}" ${abiertos[c.id + ':h'] ? 'open' : ''}><summary>✓ Correctos y no procede de visitas anteriores (${n})</summary>
+        ${enB.map(x => `<div class="apartado"><h4>${x.a.letra}. ${h(x.a.nombre)}</h4>${x.ps.map(p => itemHtml(c, x.a, p)).join('')}</div>`).join('')}</details>` : '';
     return `<details class="cap" data-c="${c.id}" ${abiertos[c.id] ? 'open' : ''}><summary><span>${c.num}. ${h(c.nombre)}</span><span class="cont" data-cont="${c.id}">${r.rev}/${r.tot}</span></summary>
-      ${c.apartados.map(a => `<div class="apartado"><h4>${a.letra}. ${h(a.nombre)}</h4>${a.puntos.map(p => itemHtml(c, a, p)).join('')}</div>`).join('')}</details>`;
-  }).join('') + datalistOtros(o) + '<p class="suave">✓ Correcto · ✗ Incorrecto · Pend. Pendiente de comprobar · N/P No procede. Pulsa otra vez un estado para quitarlo.</p>';
+      ${principal || '<div class="apartado suave" style="padding:12px">Todo correcto o no procede en la visita anterior.</div>'}${bloque}</details>`;
+  };
+  $('#app').innerHTML = (anterior ? '<p class="suave" style="margin-top:0">Los puntos que en la visita anterior quedaron ✓ o N/P están al final de cada capítulo, en un bloque plegado.</p>' : '')
+    + caps.map(capHtml).join('') + datalistOtros(o) + '<p class="suave">✓ Correcto · ✗ Incorrecto · Pend. Pendiente de comprobar · N/P No procede. Pulsa otra vez un estado para quitarlo.</p>';
 
   document.querySelectorAll('details.cap').forEach(d => d.addEventListener('toggle', () => { abiertos[d.dataset.c] = d.open; sessionStorage.setItem('abiertos', JSON.stringify(abiertos)); }));
+  document.querySelectorAll('details.hechos').forEach(d => d.addEventListener('toggle', e => { e.stopPropagation(); abiertos[d.dataset.h + ':h'] = d.open; sessionStorage.setItem('abiertos', JSON.stringify(abiertos)); }));
   const app = $('#app');
   const res = k => (v.resultados[k] = v.resultados[k] || {});
   const sincronizar = k => { // actualiza todas las tarjetas con la misma clave (puntos vinculados)
@@ -326,8 +342,9 @@ function tabCheck(o, v, tocar) {
       it.querySelector('.r-resp').style.display = verResp ? '' : 'none';
       const ta = it.querySelector('textarea'); if (document.activeElement !== ta) ta.value = r.nota || '';
       if (verResp || r.nota) { ta.style.display = ''; const bn = it.querySelector('[data-accion=nota]'); if (bn) bn.remove(); }
-      const sel = it.querySelector('select'); if (r.resp) sel.value = r.resp;
-      const io = it.querySelector('[data-campo=otro]'); io.style.display = verResp && sel.value === 'otros' ? '' : 'none'; if (document.activeElement !== io) io.value = r.otro || '';
+      const sel = it.querySelector('[data-campo=resp]'); if (r.resp) sel.value = r.resp;
+      const sel2 = it.querySelector('[data-campo=resp2]'); sel2.value = r.resp2 || '';
+      [['otro', sel], ['otro2', sel2]].forEach(([campo, s]) => { const io = it.querySelector(`[data-campo=${campo}]`); io.style.display = s.value === 'otros' ? '' : 'none'; if (document.activeElement !== io) io.value = r[campo] || ''; });
       const vi = it.querySelector('[data-campo=valor]'); if (vi && document.activeElement !== vi) vi.value = r.valor || '';
     });
     caps.forEach(c => { const x = contarCap(c, v); const el = document.querySelector(`[data-cont="${c.id}"]`); if (el) el.textContent = `${x.rev}/${x.tot}`; });
@@ -336,14 +353,23 @@ function tabCheck(o, v, tocar) {
     const b = e.target.closest('button'); if (!b) return;
     const it = b.closest('.item'); if (!it) return;
     const k = it.dataset.k;
-    if (b.dataset.e) { const r = res(k); r.estado = r.estado === b.dataset.e ? '' : b.dataset.e; if (!r.resp) r.resp = it.dataset.lote; tocar(); sincronizar(k); }
+    if (b.dataset.e) {
+      const estabaEnBloque = enBloque(k);
+      const r = res(k); r.estado = r.estado === b.dataset.e ? '' : b.dataset.e; if (!r.resp) r.resp = it.dataset.lote; tocar();
+      if (estabaEnBloque && !enBloque(k)) { // sale del bloque: vuelve a su sitio en la lista principal
+        tabCheck(o, v, tocar);
+        const el = document.querySelector(`.item[data-k="${k}"]`); if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '3px solid #2f6fb5'; }
+        return;
+      }
+      sincronizar(k);
+    }
     if (b.dataset.accion === 'nota') { const ta = it.querySelector('textarea'); ta.style.display = ''; b.remove(); ta.focus(); }
   };
   app.oninput = e => {
     const c = e.target.dataset.campo; if (!c) return; const it = e.target.closest('.item'); const k = it.dataset.k;
     res(k)[c] = e.target.value; tocar();
     document.querySelectorAll(`.item[data-k="${k}"] [data-campo="${c}"]`).forEach(x => { if (x !== e.target) x.value = e.target.value; });
-    if (c === 'resp') { sincronizar(k); if (e.target.value === 'otros') { const io = it.querySelector('[data-campo=otro]'); if (!io.value) io.focus(); } }
+    if (c === 'resp' || c === 'resp2') { sincronizar(k); if (e.target.value === 'otros') { const io = it.querySelector(`[data-campo=${c === 'resp' ? 'otro' : 'otro2'}]`); if (!io.value) io.focus(); } }
   };
   app.onchange = app.oninput;
 }
@@ -351,20 +377,33 @@ function contarCap(c, v) { let tot = 0, rev = 0; c.apartados.forEach(a => a.punt
 
 // ----- pestaña pendientes -----
 function tabPendientes(o, v, tocar) {
-  const opResp = sel => o.responsables.map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${h(r.nombre || r.rotulo)}</option>`).join('');
+  const opResp = (sel, vacio) => (vacio ? `<option value="">— Ninguno —</option>` : '') + o.responsables.map(r => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${h(r.nombre || r.rotulo)}</option>`).join('');
+  const nombreDe = (resp, otro) => resp === 'otros' && (otro || '').trim() ? otro.trim() : nombreResp(o, resp);
+  const compartidoCon = p => { // nombre del otro responsable de un punto con dos responsables
+    if (!p.compartido) return '';
+    const src = p.origen === 'check' ? (v.resultados[p.clave] || {}) : (v.libres.find(x => x.id === p.id) || {});
+    return p.segundo ? nombreDe(src.resp || '', src.otro) : nombreDe(src.resp2, src.otro2);
+  };
+  const chipComp = p => p.compartido ? ` <span class="chip">También: ${h(compartidoCon(p))}</span>` : '';
   const grupos = pendientesPorResponsable(o, v);
   const cerrados = (v.libres || []).filter(l => l.cerrado);
   $('#app').innerHTML = `
     <div class="tarjeta"><h3>Añadir pendiente libre</h3><div class="suave">Para cosas que no están en el check list (formación, presupuestos, documentación…).</div>
       <label class="campo"><span>Texto</span><textarea id="l-texto" rows="2"></textarea></label>
-      <div class="fila"><select id="l-resp">${opResp('oc')}</select><button class="prim" id="l-add" style="flex:0 0 auto">Añadir</button></div>
-      <input type="text" id="l-otro" list="dl-otros" placeholder="¿Quién? (empresa o persona)" style="display:none;margin-top:6px"></div>${datalistOtros(o)}
+      <label class="campo" style="margin:6px 0"><span>Responsable</span><select id="l-resp">${opResp('oc')}</select></label>
+      <input type="text" id="l-otro" list="dl-otros" placeholder="¿Quién? (empresa o persona)" style="display:none;margin-bottom:6px">
+      <label class="campo" style="margin:6px 0"><span>Segundo responsable (opcional)</span><select id="l-resp2">${opResp('', true)}</select></label>
+      <input type="text" id="l-otro2" list="dl-otros" placeholder="¿Quién? (empresa o persona)" style="display:none;margin-bottom:6px">
+      <div class="acciones"><button class="prim" id="l-add">Añadir pendiente</button></div></div>${datalistOtros(o)}
     ${grupos.length ? grupos.map(g => `<div class="tarjeta"><h3>${h(g.nombre)}${g.resp.id === 'otros' && g.clave !== 'otros' ? ' <span class="chip">Otros</span>' : ''} <span class="chip">${g.items.length}</span></h3>
       ${g.items.map(p => p.origen === 'check'
-        ? `<div class="pend-item"><div>${h(p.texto)}</div><div class="suave"><span class="chip">${p.ref} ${h(p.titulo)}</span> <span class="chip">${ESTADOS[p.estado].largo}</span> <button class="link peq" data-ir="${h(p.clave)}">Ver en el check list</button></div></div>`
-        : `<div class="pend-item" data-l="${p.id}"><textarea data-lc="texto" rows="2">${h(p.texto)}</textarea>
-            <div class="fila" style="margin-top:6px"><select data-lc="resp">${opResp(p.resp)}</select><button class="peq" data-la="cerrar" style="flex:0 0 auto">Resuelto</button><button class="peq peligro" data-la="borrar" style="flex:0 0 auto">Borrar</button></div>
-            ${p.resp === 'otros' ? `<input type="text" data-lc="otro" list="dl-otros" placeholder="¿Quién? (empresa o persona)" value="${h(p.otro)}" style="margin-top:6px">` : ''}</div>`).join('')}</div>`).join('')
+        ? `<div class="pend-item"><div>${h(p.texto)}</div><div class="suave"><span class="chip">${p.ref} ${h(p.titulo)}</span> <span class="chip">${ESTADOS[p.estado].largo}</span>${chipComp(p)} <button class="link peq" data-ir="${h(p.clave)}">Ver en el check list</button></div></div>`
+        : (() => { const l = v.libres.find(x => x.id === p.id); return `<div class="pend-item" data-l="${p.id}"><textarea data-lc="texto" rows="2">${h(l.texto)}</textarea>
+            ${p.compartido ? `<div class="suave">${chipComp(p)}</div>` : ''}
+            <div class="fila" style="margin-top:6px"><select data-lc="resp">${opResp(l.resp)}</select><select data-lc="resp2">${opResp(l.resp2 || '', true)}</select></div>
+            ${l.resp === 'otros' ? `<input type="text" data-lc="otro" list="dl-otros" placeholder="¿Quién? 1er responsable" value="${h(l.otro)}" style="margin-top:6px">` : ''}
+            ${l.resp2 === 'otros' ? `<input type="text" data-lc="otro2" list="dl-otros" placeholder="¿Quién? 2º responsable" value="${h(l.otro2)}" style="margin-top:6px">` : ''}
+            <div class="fila" style="margin-top:6px"><button class="peq" data-la="cerrar">Resuelto</button><button class="peq peligro" data-la="borrar">Borrar</button></div></div>`; })()).join('')}</div>`).join('')
       : '<div class="vacia">No hay pendientes en esta visita.</div>'}
     <div class="tarjeta"><h3>Puntos generales del acta de visita («Reunidos»)</h3><div class="suave">Opcional. Salen al principio del acta de visita, antes de los apartados por responsable.</div>
       <label class="campo"><span>Texto de introducción (sin numerar)</span><textarea id="g-intro" rows="2" placeholder="Se realiza formación de la central de incendios a personal de tienda:">${h(v.introReunidos)}</textarea></label>
@@ -372,18 +411,20 @@ function tabPendientes(o, v, tocar) {
       <button class="peq" id="g-add" style="margin-top:8px">+ Añadir punto general</button></div>
     ${cerrados.length ? `<div class="tarjeta"><h3>Resueltos en esta visita</h3>${cerrados.map(l => `<div class="pend-item" data-l="${l.id}"><div class="suave">${h(l.texto)} · ${h(l.resp === 'otros' && l.otro ? l.otro : nombreResp(o, l.resp))}</div><button class="link peq" data-la="reabrir">Reabrir</button></div>`).join('')}</div>` : ''}`;
   $('#l-add').onclick = () => { const t = $('#l-texto').value.trim(); if (!t) return; v.libres = v.libres || []; const resp = $('#l-resp').value; const otro = resp === 'otros' ? $('#l-otro').value.trim() : '';
+    const resp2 = $('#l-resp2').value; const otro2 = resp2 === 'otros' ? $('#l-otro2').value.trim() : '';
     if (resp === 'otros' && !otro) { alert('Indica quién es el responsable (empresa o persona).'); $('#l-otro').focus(); return; }
-    v.libres.push({ id: uid(), texto: t, resp, otro, cerrado: false }); tocar(); guardar(true); tabPendientes(o, v, tocar); toast('Pendiente añadido'); };
-  $('#l-resp').onchange = () => { const io = $('#l-otro'); io.style.display = $('#l-resp').value === 'otros' ? '' : 'none'; if (io.style.display === '') io.focus(); };
+    if (resp2 === 'otros' && !otro2) { alert('Indica quién es el segundo responsable (empresa o persona).'); $('#l-otro2').focus(); return; }
+    v.libres.push({ id: uid(), texto: t, resp, otro, resp2, otro2, cerrado: false }); tocar(); guardar(true); tabPendientes(o, v, tocar); toast('Pendiente añadido'); };
+  [['#l-resp', '#l-otro'], ['#l-resp2', '#l-otro2']].forEach(([sel, inp]) => $(sel).onchange = () => { const io = $(inp); io.style.display = $(sel).value === 'otros' ? '' : 'none'; if (io.style.display === '') io.focus(); });
   $('#g-add').onclick = () => { v.generales = v.generales || []; v.generales.push(''); tocar(); tabPendientes(o, v, tocar); const ts = document.querySelectorAll('[data-g]'); ts[ts.length - 1].focus(); };
   const app = $('#app');
   app.oninput = e => {
     const t = e.target;
     if (t.id === 'g-intro') { v.introReunidos = t.value; tocar(); return; }
     if (t.dataset.g != null) { v.generales[+t.dataset.g] = t.value; tocar(); return; }
-    const pi = t.closest('[data-l]'); if (pi && t.dataset.lc) { const l = v.libres.find(x => x.id === pi.dataset.l); l[t.dataset.lc] = t.value; tocar(); if (t.dataset.lc === 'resp') tabPendientes(o, v, tocar); }
+    const pi = t.closest('[data-l]'); if (pi && t.dataset.lc) { const l = v.libres.find(x => x.id === pi.dataset.l); l[t.dataset.lc] = t.value; tocar(); if (t.dataset.lc === 'resp' || t.dataset.lc === 'resp2') tabPendientes(o, v, tocar); }
   };
-  app.onchange = e => { if (e.target.tagName === 'SELECT' && e.target.id !== 'l-resp') app.oninput(e); if (e.target.dataset.lc === 'otro') tabPendientes(o, v, tocar); };
+  app.onchange = e => { if (e.target.tagName === 'SELECT' && !e.target.id) app.oninput(e); if (e.target.dataset.lc === 'otro' || e.target.dataset.lc === 'otro2') tabPendientes(o, v, tocar); };
   app.onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ir) { const caps = capitulosObra(o); const c = caps.find(c => c.apartados.some(a => a.puntos.some(p => claveResultado(p) === b.dataset.ir)));
@@ -438,7 +479,7 @@ function tabDocumentos(o, v) {
   }).join('');
   $('#app').innerHTML = `
     <div class="tarjeta"><h3>Para el cliente</h3>${fila('check', 'Informe del check list', 'Formato del listado de entrega (portada, índice y capítulos)')}</div>
-    <div class="tarjeta"><h3>Acta de la visita</h3>${fila('visita', `Acta entrega instalaciones Nº${n}`, `${pendientesVisita(o, v).length} pendientes, separados por responsable`)}</div>
+    <div class="tarjeta"><h3>Acta de la visita</h3>${fila('visita', `Acta entrega instalaciones Nº${n}`, `${contarPendientes(o, v)} pendientes, separados por responsable`)}</div>
     <div class="tarjeta"><h3>Actas de recepción provisional</h3>${lotes.map(r => fila('rec:' + r.id, `${h(r.rotulo)}: ${h(r.nombre || '—')}`, `${cuenta(r.id)} trabajos pendientes`)).join('')}</div>
     <div class="tarjeta"><h3>Listados de incidencias (sin firmas)</h3>${filasIncidencias}</div>
     <p class="suave">PDF: se abre la vista previa; pulsa «Guardar PDF» y en la ventana de impresión elige «Guardar como PDF».</p>`;
